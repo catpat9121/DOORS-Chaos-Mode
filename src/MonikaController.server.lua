@@ -1,4 +1,4 @@
--- Chaos Mode 0.1: standalone Roblox Studio entity test.
+-- Chaos Mode 0.2: standalone Roblox Studio entity test.
 -- Install as a Script in ServerScriptService in your own experience.
 local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
@@ -22,6 +22,7 @@ end
 local arrival = getSound("arrival")
 local rushing = getSound("rushing")
 local leave = getSound("leave")
+local scare = getSound("jumpscare")
 arrival.Looped = false
 rushing.Looped = true
 leave.Looped = false
@@ -65,13 +66,80 @@ local function compute()
     return path:GetWaypoints()
 end
 
+local caught = {}
+local function jumpscare(player, humanoid)
+    if caught[humanoid] then return end
+    caught[humanoid] = true
+    local audio = scare:Clone()
+    task.spawn(function()
+        local playerGui = player:FindFirstChildOfClass("PlayerGui")
+        if not playerGui or not humanoid.Parent or humanoid.Health <= 0 then
+            audio:Destroy()
+            return
+        end
+        local gui = Instance.new("ScreenGui")
+        gui.Name = "MonikaJumpscare"
+        gui.IgnoreGuiInset = true
+        gui.ResetOnSpawn = false
+        gui.DisplayOrder = 99999
+        gui.Enabled = false
+        gui.Parent = playerGui
+
+        local bg = Instance.new("Frame")
+        bg.Size = UDim2.fromScale(1, 1)
+        bg.BackgroundColor3 = Color3.new(0, 0, 0)
+        bg.BorderSizePixel = 0
+        bg.Parent = gui
+
+        local image = Instance.new("ImageLabel")
+        image.Image = "rbxassetid://2940721159"
+        image.BackgroundTransparency = 1
+        image.AnchorPoint = Vector2.new(0.5, 0.5)
+        image.Position = UDim2.fromScale(0.5, 0.5)
+        image.Size = UDim2.fromScale(0.1, 0.1)
+        image.ScaleType = Enum.ScaleType.Fit
+        image.Parent = bg
+
+        audio.Looped = false
+        audio.Parent = gui
+        -- Reveal immediately rather than showing a black loading screen.
+        if not humanoid.Parent or humanoid.Health <= 0 then
+            gui:Destroy()
+            return
+        end
+        gui.Enabled = true
+        audio:Play()
+
+        local zoom = TweenService:Create(
+            image,
+            TweenInfo.new(0.18, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out),
+            {Size = UDim2.fromScale(1.45, 1.45)}
+        )
+        zoom:Play()
+        zoom.Completed:Wait()
+        if humanoid.Parent and humanoid.Health > 0 then
+            humanoid.Health = 0
+        end
+        local untilTime = os.clock() + 0.25
+        while gui.Parent and os.clock() < untilTime do
+            image.Position = UDim2.fromScale(
+                0.5 + math.random(-20, 20) / 1000,
+                0.5 + math.random(-20, 20) / 1000
+            )
+            image.Rotation = math.random(-7, 7)
+            task.wait(0.05)
+        end
+        gui:Destroy()
+    end)
+end
+
 local function damageCheck()
     for _, player in Players:GetPlayers() do
         local character = player.Character
         local root = character and character:FindFirstChild("HumanoidRootPart")
         local humanoid = character and character:FindFirstChildOfClass("Humanoid")
         -- Your own closet controller should set character attribute Hiding.
-        if root and humanoid and humanoid.Health > 0 and not character:GetAttribute("Hiding") then
+        if root and humanoid and humanoid.Health > 0 and not caught[humanoid] and not character:GetAttribute("Hiding") then
             local delta = root.Position - entity.Position
             if delta.Magnitude <= HIT_RADIUS then
                 local params = RaycastParams.new()
@@ -79,7 +147,7 @@ local function damageCheck()
                 params.FilterDescendantsInstances = {entity, destination, character}
                 params.RespectCanCollide = true
                 if not workspace:Raycast(entity.Position, delta, params) then
-                    humanoid:TakeDamage(humanoid.Health)
+                    jumpscare(player, humanoid)
                 end
             end
         end
