@@ -1,4 +1,4 @@
--- Chaos Mode 0.2: standalone Roblox Studio entity test.
+-- Chaos Mode 0.3: standalone Roblox Studio entity test.
 -- Install as a Script in ServerScriptService in your own experience.
 local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
@@ -10,9 +10,35 @@ local HIT_RADIUS = 12
 local SINK_DEPTH = 18
 local SINK_TIME = 0.8
 local entity = workspace:WaitForChild("monika", 10)
-local destination = workspace:WaitForChild("EntityDestination", 10)
 assert(entity and entity:IsA("BasePart"), "Expected a BasePart named monika in Workspace")
-assert(destination and destination:IsA("BasePart"), "Add an anchored EntityDestination part")
+
+-- Explicit test destination takes priority. Otherwise find the nearest door
+-- in the experience, regardless of capitalization (Door, door, etc.).
+local function resolveDestination()
+    local marker = workspace:FindFirstChild("EntityDestination")
+    if marker and marker:IsA("BasePart") then
+        return marker, true
+    end
+
+    local nearest, nearestDistance = nil, math.huge
+    for _, object in workspace:GetDescendants() do
+        if string.lower(object.Name) == "door"
+            and (object:IsA("BasePart") or object:IsA("Model"))
+            and not object:IsDescendantOf(entity) then
+            local distance = (object:GetPivot().Position - entity.Position).Magnitude
+            if distance < nearestDistance then
+                nearest = object
+                nearestDistance = distance
+            end
+        end
+    end
+    return nearest, false
+end
+
+local destination, isMarker = resolveDestination()
+assert(destination, "No EntityDestination, Door or door found")
+local destinationPosition = destination:GetPivot().Position
+print("monika: destination = " .. destination:GetFullName())
 
 local function getSound(name)
     local sound = entity:FindFirstChild(name, true)
@@ -42,7 +68,7 @@ local function floorAt(position)
     return workspace:Raycast(position + Vector3.new(0, 3, 0), Vector3.new(0, -100, 0), floorParams)
 end
 local startFloor = floorAt(entity.Position)
-local endFloor = floorAt(destination.Position)
+local endFloor = floorAt(destinationPosition)
 assert(startFloor and endFloor, "Both entity and destination must be above a floor")
 local height = entity.Position.Y - startFloor.Position.Y
 local orientation = entity.CFrame.Rotation
@@ -144,7 +170,7 @@ local function damageCheck()
             if delta.Magnitude <= HIT_RADIUS then
                 local params = RaycastParams.new()
                 params.FilterType = Enum.RaycastFilterType.Exclude
-                params.FilterDescendantsInstances = {entity, destination, character}
+                params.FilterDescendantsInstances = isMarker and {entity, destination, character} or {entity, character}
                 params.RespectCanCollide = true
                 if not workspace:Raycast(entity.Position, delta, params) then
                     jumpscare(player, humanoid)
